@@ -1,0 +1,6 @@
+target/
+*.dll
+*.log
+*.ini
+*.asi
+!mod/nicole-park.asi
