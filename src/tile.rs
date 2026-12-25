@@ -1,5 +1,5 @@
 //! The picture of Mandy's own hairstyle in the salon's and the mirror's menus (1.3.5), and the page of
-//! memory that tells the mod's page in VISE's menu how its switches are.
+//! memory by which a second copy of the mod finds the one that runs.
 //!
 //! The hairstyle that stands for hers (`mirror::OURS`) came with its own picture, another hair than the
 //! one she gets. The game has one with her kind of hair: the mannequin of `MANNEQUIN`, a hairstyle
@@ -16,7 +16,7 @@
 //! it out under the key of what was found, so that was good for the first menu opened only.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::{Relaxed, Release}};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::{Relaxed, Release}};
 
 use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
 
@@ -30,17 +30,12 @@ const ASK_SITE: usize = 0x22b_fd73;
 /// The hairstyle of the game whose mannequin has long dark hair parted in the middle.
 const MANNEQUIN: u32 = 0xc803_c0b1;
 
-/// The page: "NICO", 2, two fields of 1.3.3's picture (0), and how the page's switches are: 4, with 1
-/// when `names` is on, 2 when `map_letter` is, 8 when `fitness` is and 16 while Lucia is Mandy, whose alone
-/// the last two switches of the page are (0: not said yet). At +20: 64, with 1 to
-/// 16 for the switches of the animations (`anim::step`), 32 for the gestures (never set)
-/// and 128 for the special walks; at +24 the walk chosen (0: auto), at +28 the one in use (0: none yet).
+/// The page: "NICO", 2, and at +32 the routine VISE's frame is for, the running copy's (0: an older one). What is
+/// between them was for the script of the mod's page in VISE's menu, until 1.4.2.
 const PAGE: usize = 0x4d52_4c00_0000;
 const MARK: u32 = u32::from_le_bytes(*b"NICO");
-/// And at +32, for a second copy of the mod: the routine VISE's frame is for, the running copy's (0: an older one).
 const FRAME: usize = 32;
 
-static BOARD: AtomicUsize = AtomicUsize::new(0);
 static SAID: AtomicU32 = AtomicU32::new(0);
 
 /// The hairstyle whose picture is to be asked for.
@@ -73,7 +68,7 @@ fn board() {
     // SAFETY: a page of our own at a free address, or none.
     let page = unsafe { VirtualAlloc(PAGE as *const c_void, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) } as usize;
     if page != PAGE {
-        say(format_args!("tile: no page at {PAGE:#x}: no switches in VISE's menu"));
+        say(format_args!("tile: no page at {PAGE:#x}: after Reload plugins in VISE's menu, outfits change later"));
         return;
     }
     // SAFETY: the page just made, readable and writable.
@@ -82,7 +77,6 @@ fn board() {
         (*((PAGE + 4) as *const AtomicU32)).store(2, Relaxed);
         (*(PAGE as *const AtomicU32)).store(MARK, Release);
     }
-    BOARD.store(page, Relaxed);
 }
 
 /// The frame of the copy of the mod that runs in this game. `None`: it has not found the game yet, or is an older one.
@@ -93,28 +87,6 @@ pub fn running_frame() -> Option<crate::ViseFrame> {
     let at = mem::u64(PAGE + FRAME)? as usize;
     // SAFETY: that copy's own routine, as it wrote it; its hooks are in the game's code, so it stays for good.
     (at != 0).then(|| unsafe { std::mem::transmute::<usize, crate::ViseFrame>(at) })
-}
-
-/// How the switches of the mod's page are to be shown (`settings::resets`).
-pub fn switches(names: bool, map_letter: bool, fitness: bool, mandy: bool) {
-    let board = BOARD.load(Relaxed);
-    if board != 0 {
-        // SAFETY: our page, never freed.
-        unsafe { (*((board + 16) as *const AtomicU32)).store(4 | u32::from(names) | u32::from(map_letter) << 1 | u32::from(fitness) << 3 | u32::from(mandy) << 4, Relaxed) };
-    }
-}
-
-/// How the animations' switches and walk are to be shown (`anim::step`).
-pub fn anim_board(bits: u32, chosen: u32, in_use: u32) {
-    let board = BOARD.load(Relaxed);
-    if board != 0 {
-        // SAFETY: our page, never freed.
-        unsafe {
-            (*((board + 24) as *const AtomicU32)).store(chosen, Relaxed);
-            (*((board + 28) as *const AtomicU32)).store(in_use, Relaxed);
-            (*((board + 20) as *const AtomicU32)).store(bits, Relaxed);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -131,33 +103,11 @@ mod tests {
         }
     }
 
+    /// The copy that runs says where its frame is, and one that is off passes VISE's on to it, once.
     #[test]
-    fn what_the_script_reads() {
+    fn what_a_second_copy_reads() {
         board();
-        let read = || [0, 4, 8, 12, 16].map(|i| mem::u32(PAGE + i));
-        assert_eq!(read(), [Some(MARK), Some(2), Some(0), Some(0), Some(0)]);
-        switches(false, true, false, false);
-        assert_eq!(read(), [Some(MARK), Some(2), Some(0), Some(0), Some(6)]);
-        // Her training is bit 8, and that she is Mandy 16.
-        switches(true, false, true, false);
-        assert_eq!(read()[4], Some(13));
-        switches(true, false, true, true);
-        assert_eq!(read()[4], Some(29));
-        switches(false, true, false, false);
-        anim_board(64 | 1 | 32, 0, 3);
-        assert_eq!([20, 24, 28].map(|i| mem::u32(PAGE + i)), [Some(97), Some(0), Some(3)]);
-        assert_eq!(read()[4], Some(6));
-        // The special walks have their own bit.
-        anim_board(64 | 128 | 2, 1, 1);
-        assert_eq!(mem::u32(PAGE + 20), Some(194));
-        // The script has the same address and mark, and no picture any more.
-        let script = include_str!("../menu/nicole-park.luau");
-        for needed in [format!("0x{PAGE:012X}"), format!("0x{MARK:08X}")] {
-            assert!(script.contains(&needed), "{needed}");
-        }
-        assert!(!script.contains("picture_load"));
-
-        // The copy that runs says where its frame is, and one that is off passes VISE's on to it, once.
+        assert_eq!([0, 4].map(|i| mem::u32(PAGE + i)), [Some(MARK), Some(2)]);
         assert_eq!(running_frame().map(|f| f as *const ()), Some(crate::vise_tick as *const ()));
         static SECONDS: Mutex<Vec<f64>> = Mutex::new(Vec::new());
         unsafe extern "C" fn running(_: *mut c_void, seconds: f64) {

@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering::Relaxed};
 
+use crate::page::{Press, Switch};
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Wardrobe {
     Off,
@@ -88,9 +90,8 @@ pub fn ask_redress(lead: usize) {
     REDRESS[lead].store(true, Relaxed);
 }
 
-/// 1.3.3 (test b): "Reset Hair" and "Reset Outfit" pressed in VISE's menu (`orders`), each done once
+/// 1.3.3 (test b): "Reset Hair" and "Reset Outfit" pressed in VISE's menu (`page`), each done once
 /// by the game's next frame (`wears::Lead::reset`).
-static ORDERS: Mutex<crate::orders::Orders> = Mutex::new(crate::orders::Orders::new());
 static RESET_HAIR: AtomicBool = AtomicBool::new(false);
 static RESET_OUTFIT: AtomicBool = AtomicBool::new(false);
 
@@ -560,36 +561,25 @@ fn lacks_anim(text: &str) -> bool {
 }
 const ANIM_KEYS: [&str; 9] = ["small_letter", "anim_own", "anim_walk", "anim_walk_style", "anim_moods", "anim_water", "anim_extra", "anim_special", "fitness"];
 
-/// Ten times a second, from the mod's own thread.
+/// Ten times a second, from the mod's own thread: what was pressed on the mod's page in VISE's menu since.
 pub fn resets() {
-    // The resets pressed in VISE's menu since the last read: done only while the mod is on and
-    // Lucia is another character, and never later.
-    let asked = {
-        let mut orders = ORDERS.lock().unwrap_or_else(|e| e.into_inner());
-        let now = crate::orders::read(orders.taken());
-        orders.take(now)
-    };
-    if let Some((which, on)) = asked.switch {
-        turn(which, on);
-    }
-    if asked.look != 0 {
-        turn_look(asked.look);
-    }
-    crate::tile::switches(names(), map_letter(), fitness(), character(0).key == crate::roster::MANDY);
-    if asked.any() {
-        let done = asked.able(!restore(), character(0).key != 0);
-        let what = match (asked.hair, asked.outfit) {
-            (true, true) => "Reset Hair and Reset Outfit",
-            (true, false) => "Reset Hair",
-            _ => "Reset Outfit",
-        };
-        crate::log(&format!("menu: {what} pressed in VISE's menu: {}", if done.any() { "done in the game's next frame" } else { "nothing done, the mod is off or Lucia is herself" }));
-        if done.hair {
-            RESET_HAIR.store(true, Relaxed);
+    for press in crate::page::take() {
+        let able = !restore() && character(0).key != 0;
+        match press {
+            Press::Turn(which, on) => turn(which, on),
+            Press::Look(by) => turn_look(by),
+            Press::ResetHair => reset(&RESET_HAIR, "Reset Hair", able),
+            Press::ResetOutfit => reset(&RESET_OUTFIT, "Reset Outfit", able),
         }
-        if done.outfit {
-            RESET_OUTFIT.store(true, Relaxed);
-        }
+    }
+}
+
+/// A reset pressed in VISE's menu. `able`: the mod is on and Lucia is another character; else nothing is done,
+/// now or later.
+fn reset(which: &AtomicBool, what: &str, able: bool) {
+    crate::log(&format!("menu: {what} pressed in VISE's menu: {}", if able { "done in the game's next frame" } else { "nothing done, the mod is off or Lucia is herself" }));
+    if able {
+        which.store(true, Relaxed);
     }
 }
 
@@ -610,15 +600,25 @@ fn look_after(now: usize, n: usize, by: isize) -> usize {
     (now.min(n - 1) as isize + by).rem_euclid(n as isize) as usize
 }
 
+/// The setting of a switch on the mod's page, and its name in the file.
+fn setting(which: Switch) -> (&'static AtomicBool, &'static str) {
+    match which {
+        Switch::Names => (&NAMES, "names"),
+        Switch::MapLetter => (&MAP_LETTER, "map_letter"),
+        Switch::AnimOwn => (&ANIM_OWN, "anim_own"),
+        Switch::Fitness => (&FITNESS, "fitness"),
+    }
+}
+
+/// How the page is to show a switch (`page::Page::step`).
+pub fn is_on(which: Switch) -> bool {
+    setting(which).0.load(Relaxed)
+}
+
 /// 1.3.5: a switch turned on the page in VISE's menu: from the next frame, and kept in the file.
 /// Also while the mod is off: it is only a setting.
-fn turn(which: crate::orders::Switch, on: bool) {
-    let (setting, what) = match which {
-        crate::orders::Switch::Names => (&NAMES, "names"),
-        crate::orders::Switch::MapLetter => (&MAP_LETTER, "map_letter"),
-        crate::orders::Switch::AnimOwn => (&ANIM_OWN, "anim_own"),
-        crate::orders::Switch::Fitness => (&FITNESS, "fitness"),
-    };
+fn turn(which: Switch, on: bool) {
+    let (setting, what) = setting(which);
     change(what, if on { "ON" } else { "OFF" }, || setting.store(on, Relaxed));
 }
 
@@ -690,6 +690,16 @@ mod tests {
         assert_eq!([0, 7, 14, 40].map(|now| look_after(now, 15, 1)), [1, 8, 0, 0]);
         assert_eq!([0, 7, 14, 40].map(|now| look_after(now, 15, -1)), [14, 6, 13, 13]);
         assert_eq!((look_after(0, 1, 1), look_after(0, 1, -1)), (0, 0));
+    }
+
+    /// With the mod off or Lucia herself, a reset pressed is not done, then or later.
+    #[test]
+    fn no_reset_while_off_or_herself() {
+        let asked = AtomicBool::new(false);
+        reset(&asked, "Reset Hair", false);
+        assert!(!asked.load(Relaxed));
+        reset(&asked, "Reset Hair", true);
+        assert!(asked.load(Relaxed));
     }
 
     /// The small letter: off unless asked for, and what is written is read back the same.

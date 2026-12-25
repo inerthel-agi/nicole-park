@@ -671,9 +671,6 @@ pub fn step() {
     if let Some((before, after)) = crate::wears::gestures_own(gestures_own()) {
         crate::log(&format!("anim: gestures: the word +0x110 of the character's record is {after:08x} now ({before:08x} before): {}", if after == 0xc6dc_e8b5 { "her own" } else { "Lucia's" }));
     }
-    // The switches as told to the menu.
-    let bits = 64 | [settings::anim_own(), sw.walk, sw.moods, sw.water, sw.extra, settings::anim_gestures()].iter().enumerate().fold(0, |b, (i, on)| b | u32::from(*on) << i) | u32::from(sw.special) << 7;
-    crate::tile::anim_board(bits, settings::anim_walk_style() as u32, if s.plan.is_some() { style as u32 } else { 0 });
     // The player's slots, logged on change.
     let mut seen = Seen::default();
     if let Some(obj) = player_walk(s.base) {

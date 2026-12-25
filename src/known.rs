@@ -310,6 +310,12 @@ mod tests {
             let o = offset(site);
             assert!(hook::is_call_to(&exe[o..o + 5], site, target), "{site:#x}");
         }
+        // The routine that makes a body, and the game's one call of it (`guests`).
+        use crate::guests::{BY_THE_GAME, MAKE, MAKE_PROLOGUE};
+        let o = offset(MAKE);
+        assert_eq!(exe[o..o + MAKE_PROLOGUE.len()], MAKE_PROLOGUE);
+        let o = offset(BY_THE_GAME - 5);
+        assert!(hook::is_call_to(&exe[o..o + 5], BY_THE_GAME - 5, MAKE));
         // No place of the game is left out.
         let all = exe.windows(8).filter(|w| *w == LUCIA.to_le_bytes()).count();
         assert_eq!(all, PLACES.len() + ROUTINES.len());

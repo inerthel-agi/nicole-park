@@ -1,5 +1,18 @@
 # Changelog
 
+## Nicole Park 1.5.0 (2026-12-25)
+
+### Changed
+
+- The mod is one file, `nicole-park.asi`. It puts its page in VISE's menu itself. Delete `nicole-park.luau` from `scripts`.
+- The switches on the page follow `protagonist-swap.ini` when it is changed while the game runs.
+
+## Nicole Park 1.4.2 (2026-12-24)
+
+### Fixed
+
+- In Menyoo's online mode, a friend who plays as Lucia was drawn without details. The mod gave them a body of Nicole's, so Menyoo threw it away and made it again, about twice a second. A body another mod makes is now left as that mod asks for it.
+
 ## Nicole Park 1.4.1 (2026-12-24)
 
 ### Added

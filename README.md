@@ -6,7 +6,7 @@ Banner artwork based on GTA VI screenshots from [GTABase](https://www.gtabase.co
 
 A story-mode mod for GTA VI: Nicole Park takes Lucia's place, with her own model. It is a plugin (`.asi`) for VODKA with VISE on Windows. It is made from the mods named under License.
 
-Seen in the game with Nicole on 2026-12-24, on one computer: her model, the names, her picture beside Jason's, her letter on the map, `small_letter = on` and her own outfits changed from VISE's menu. Not tried yet: cutscenes, Lucia's clothes and hair on her, the two resets and the way back to Lucia.
+Seen in the game with Nicole on 2026-12-24 and 2026-12-25, on one computer: her model, the names, her picture beside Jason's, her letter on the map, `small_letter = on`, the mod's page in VISE's menu (VISE 0.9.10) and her 15 own outfits changed from that page. Not tried yet: the two switches on that page, an outfit change after Reload plugins, the fix for Menyoo's online mode (1.4.2), cutscenes, Lucia's clothes and hair on her, the two resets and the way back to Lucia.
 
 ## Requirements
 
@@ -16,12 +16,13 @@ Seen in the game with Nicole on 2026-12-24, on one computer: her model, the name
 
 ## Install
 
-Back up your saves and close the game. Remove any other swap mod first, with its script. Then copy the mod and the script of its menu page:
+Back up your saves and close the game. Remove any other swap mod first, with its script. Then copy the mod:
 
 ```powershell
 Copy-Item mod\nicole-park.asi 'C:\path\to\VODKA\plugins\'
-Copy-Item menu\nicole-park.luau 'C:\path\to\VODKA\scripts\'
 ```
+
+Up to 1.4.2 the mod came with a script. If `nicole-park.luau` is in VODKA's `scripts` folder, delete it.
 
 If there is a `protagonist-swap.ini` in `plugins` already, set `mod = on` and `lucia = nicole` in it.
 

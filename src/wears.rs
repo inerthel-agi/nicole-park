@@ -175,7 +175,7 @@ static LEFT_SAID: Mutex<Vec<(usize, u32, u32)>> = Mutex::new(Vec::new());
 /// Set while our own code runs on the game's thread in the every-frame hook.
 static IN_TICK: AtomicBool = AtomicBool::new(false);
 
-/// 1.3.3 (test b), "Reset Hair" and "Reset Outfit" in VISE's menu (`orders`, GitHub issue #5). Lucia's
+/// 1.3.3 (test b), "Reset Hair" and "Reset Outfit" in VISE's menu (`page`, GitHub issue #5). Lucia's
 /// only, kept until the game is closed, for the save they were made in. The game's own record of what she wears is never touched: the
 /// outfits it asks for her are made otherwise here (`Lead::reset`).
 struct Reset {
@@ -608,6 +608,16 @@ fn lookup(key: u64) -> Option<Model> {
     let i = (0..entries).find(|&i| mem::u64(keys + i * 8) == Some(key))?;
     let number = mem::u32(numbers + i * 4)? & NO_MODEL;
     Some(Model { number, record: record_of(number)? })
+}
+
+/// Whose model `number` is: a lead's, or that of the character a lead plays as. `None`: anyone else's.
+pub(crate) fn whose_model(number: u32) -> Option<&'static str> {
+    let number = (number & NO_MODEL) as usize;
+    LEADS.iter().filter(|l| number != NO_MODEL as usize && l.known()).find_map(|l| match number {
+        n if n == l.number.load(Relaxed) => Some(l.name),
+        n if n == l.other_number.load(Relaxed) => Some(settings::character(l.index).name),
+        _ => None,
+    })
 }
 
 /// Whether the one played now is Lucia as Mandy, with the salon's hair on her.
@@ -2436,7 +2446,7 @@ impl Lead {
         }
     }
 
-    /// 1.3.3 (test b): "Reset Hair" and "Reset Outfit" pressed in VISE's menu (`orders`), Lucia as
+    /// 1.3.3 (test b): "Reset Hair" and "Reset Outfit" pressed in VISE's menu (`page`), Lucia as
     /// another character only. Hair: the salon's and the mirror's hairstyle, hair colour, brows and make-up she
     /// has now are no longer put on the character, who has her own again. Outfit: what she wears now
     /// is made of the character's own outfit (the look picked) in place of Lucia's clothes, with the
@@ -3472,6 +3482,9 @@ unsafe extern "C" fn outfit_entered(regs: *mut Regs) {
         return;
     }
     ready_early();
+    if crate::guests::left_alone(regs.rcx, regs.ret as usize == at(COPY_DRESSED)) {
+        return;
+    }
     let record = mem::u64(regs.rcx as usize + 0x20);
     let Some(lead) = record.and_then(lead_of_record) else {
         // "Body: theirs": a ped of the character's own model, which the lead is built from.
@@ -3628,7 +3641,7 @@ unsafe extern "C" fn outfit_entered(regs: *mut Regs) {
 unsafe extern "C" fn dress_called(regs: *mut Regs) {
     let regs = unsafe { &mut *regs };
     regs.rax = 0;
-    if regs.rcx < 0x1_0000 {
+    if regs.rcx < 0x1_0000 || crate::guests::left_alone(regs.rcx, false) {
         return;
     }
     let Some(lead) = mem::u64(regs.rcx as usize + 0x20).and_then(lead_of_record) else {
@@ -3791,6 +3804,9 @@ fn body_give_back(lead: &Lead) {
 unsafe extern "C" fn build_entered(regs: *mut Regs) {
     let regs = unsafe { &mut *regs };
     ready_early();
+    if crate::guests::making() {
+        return;
+    }
     let number = (regs.rcx as u32 & NO_MODEL) as usize;
     let Some(lead) = LEADS.iter().find(|l| l.known() && l.number.load(Relaxed) == number) else {
         // Version 16, "body: theirs": a copy of her for a scene is of the character's model too.
@@ -3867,6 +3883,7 @@ unsafe extern "C" fn create_entered(_regs: *mut Regs) {
     // A new load: its save is mended and no scene's dirt is kept.
     crate::states::session_starts();
     crate::fitness::session_starts();
+    crate::guests::session_starts();
     for s in &SCENE {
         if let Ok(mut s) = s.lock() {
             s.clear();
@@ -4131,6 +4148,7 @@ pub fn install(base: usize) -> Result<(), String> {
     crate::letters::install(base);
     crate::mirror::install(base);
     crate::states::install(base);
+    crate::guests::install(base);
     Ok(())
 }
 
@@ -4465,6 +4483,28 @@ mod tests {
     }
 
     /// Mandy's lipstick stays with Lucia's clothes unless a make-up has lips.
+    /// One the game asks for. One another mod asks for, a friend online, stays Lucia (`guests`).
+    #[test]
+    fn another_mods_lucia_stays_lucia() {
+        let lead = &LEADS[0];
+        let record: &'static [u64; 0x60] = Box::leak(Box::new([0; 0x60]));
+        lead.other.store(settings::character(0).key, Relaxed);
+        lead.status.store(READY, Relaxed);
+        lead.body_asked.store(true, Relaxed);
+        lead.number.store(4653, Relaxed);
+        lead.other_number.store(3888, Relaxed);
+        lead.record.store(record.as_ptr() as usize, Relaxed);
+        let build = || {
+            let mut regs = Regs { r11: 0, r10: 0, r9: 0, r8: 0, rdx: 0, rcx: 4653, rax: 0, flags: 0, ret: 0 };
+            // SAFETY: registers of ours.
+            unsafe { build_entered(&mut regs) };
+            regs.rcx
+        };
+        assert_eq!(build(), 3888);
+        assert_eq!(crate::guests::while_making(build), 4653);
+        assert_eq!((whose_model(4653), whose_model(3888), whose_model(1)), (Some("Lucia"), Some(settings::character(0).name), None));
+    }
+
     #[test]
     fn her_lipstick_stays_with_lucias_clothes() {
         let mut worn = of(&MANDY_BODY);

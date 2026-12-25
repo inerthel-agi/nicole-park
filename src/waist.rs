@@ -478,6 +478,5 @@ mod tests {
     fn corrected_in_the_final_build() {
         assert_eq!(chosen(), Waistband::Corrected);
         assert_eq!(Waistband::of(2), Waistband::Games);
-        assert!(!include_str!("../menu/nicole-park.luau").contains("aistband"));
     }
 }

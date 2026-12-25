@@ -17,6 +17,7 @@ mod anim;
 mod event;
 mod exports;
 mod fitness;
+mod guests;
 mod hipwear;
 mod called;
 mod hook;
@@ -26,7 +27,7 @@ mod mem;
 mod men;
 mod menu;
 mod mirror;
-mod orders;
+mod page;
 mod people;
 mod remembered;
 mod roster;
@@ -64,7 +65,7 @@ use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::{CreateMutexW, CreateThread, GetCurrentProcess, GetCurrentProcessId};
 
 
-const VERSION: &str = "alpha 2.0, Nicole Park 1.4.1";
+const VERSION: &str = "alpha 2.0, Nicole Park 1.5.0";
 
 /// The game this is for: game_scarlett_master.exe of the Xbox version 1.0.2.1, by its PE header.
 const GAME_MACHINE: u16 = 0x8664;
@@ -304,11 +305,13 @@ unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
     // The hooks: once the code at every hook's place has been as this build has it for 3 s
     // (the runtime may still be setting the code up right after the image appears).
     let mut steady = 0;
+    let mut placed = false;
     for _ in 0..1200 {
         steady = if wears::code_ready(game) { steady + 1 } else { 0 };
         if steady >= 12 {
             match wears::install(game) {
                 Ok(()) => {
+                    placed = true;
                     // Installed before a save is loaded; if their checks fail, the mod goes on without them.
                     fitness::install(game);
                     waist::install(game);
@@ -324,12 +327,17 @@ unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
         log("the game's code never looked as this build has it: the mod stays off");
     }
 
-    // From now on: the settings file, read again every second, and what is pressed in VISE's menu.
+    // From now on: the settings file, read again every second, the mod's page in VISE's menu, and what is pressed there.
+    let mut page = page::Page::default();
     loop {
         if let Some(line) = settings::reload() {
             log(&line);
         }
         states::poll();
+        // No page while the mod does nothing.
+        if placed {
+            page.step(settings::character(0).key == roster::MANDY, settings::is_on);
+        }
         for _ in 0..10 {
             settings::resets();
             anim::step();
