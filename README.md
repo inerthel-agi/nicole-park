@@ -4,25 +4,25 @@
 
 Banner artwork based on GTA VI screenshots from [GTABase](https://www.gtabase.com/gta-6/characters/nicole-park) and [Leonidex](https://leonidex.com/wiki/characters/nicole-park).
 
-A story-mode mod for GTA VI: Nicole Park takes Lucia's place, with her own model. It is a plugin (`.asi`) for VODKA with VISE on Windows. It is made from the mods named under License.
+A story-mode mod for GTA VI: Nicole Park takes Lucia's place, with her own model. It is a plugin (`.asi`) for VISE on Windows. It is made from the mods named under License.
 
-Seen in the game with Nicole on 2026-12-24 and 2026-12-25, on one computer: her model, the names, her picture beside Jason's, her letter on the map, `small_letter = on`, the mod's page in VISE's menu (VISE 0.9.10) and her 15 own outfits changed from that page. Not tried yet: the two switches on that page, an outfit change after Reload plugins, the fix for Menyoo's online mode (1.4.2), cutscenes, Lucia's clothes and hair on her, the two resets and the way back to Lucia.
+Seen in the game with Nicole on 2026-12-24 and 2026-12-25, on one computer: her model, the names, her picture beside Jason's, her letter on the map, `small_letter = on`, the mod's page in VISE's menu and her 15 own outfits changed from that page. Not tried yet: the two switches on that page, an outfit change after Reload plugins, the fix for Menyoo's online mode (1.4.2), cutscenes, Lucia's clothes and hair on her, the two resets and the way back to Lucia.
 
 ## Requirements
 
 - Your own copy of the game, Xbox version 1.0.2.1. On any other version the mod finds that the code differs and stays off.
-- VODKA with VISE. Target versions: VODKA 0.9.2 and VISE 0.9.8. The mod it is made from was tested with VODKA 0.9.0 and VISE 0.4.0.
+- [VISE](https://github.com/letilav0/VISE), in any Windows runner it supports. Its README lists them. Tried with VISE 0.9.10, in VODKA and vodka-continued.
 - To build: Rust, with the MSVC or the GNU toolchain. The GNU toolchain needs MinGW-w64 in the PATH.
 
 ## Install
 
-Back up your saves and close the game. Remove any other swap mod first, with its script. Then copy the mod:
+Back up your saves and close the game. Remove any other swap mod first, with its script. Then copy the mod into the `plugins` folder beside the runner's `.exe`:
 
 ```powershell
-Copy-Item mod\nicole-park.asi 'C:\path\to\VODKA\plugins\'
+Copy-Item mod\nicole-park.asi 'C:\path\to\runner\plugins\'
 ```
 
-Up to 1.4.2 the mod came with a script. If `nicole-park.luau` is in VODKA's `scripts` folder, delete it.
+Up to 1.4.2 the mod came with a script. If `nicole-park.luau` is in the `scripts` folder beside `plugins`, delete it.
 
 If there is a `protagonist-swap.ini` in `plugins` already, set `mod = on` and `lucia = nicole` in it.
 
@@ -30,7 +30,7 @@ To build the mod instead of using `mod/nicole-park.asi`:
 
 ```powershell
 cargo build --release --locked
-Copy-Item target\release\protagonist_swap.dll 'C:\path\to\VODKA\plugins\nicole-park.asi'
+Copy-Item target\release\protagonist_swap.dll 'C:\path\to\runner\plugins\nicole-park.asi'
 ```
 
 ## Usage
