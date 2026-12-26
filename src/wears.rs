@@ -1170,7 +1170,10 @@ impl Lead {
             self.merge_ped.store(local_player(), Relaxed);
             settings::ask_redress(self.index);
         } else {
-            self.dress_player(look, "the other look");
+            self.merge_current.store(0, Relaxed);
+            if !look_loaded(look) || !self.dress_player(look, "the other look") {
+                self.wait_dress(look);
+            }
         }
     }
 
@@ -1185,9 +1188,18 @@ impl Lead {
         (key, settings::look(self.index), settings::restore() || key == 0)
     }
 
-    /// Whether the look alone changed since it was last acted on: what VISE's frame can see to.
+    /// Whether the look alone changed (on their own model) or a live own-model swap is pending:
+    /// what VISE's frame can see to.
     fn turned(&self) -> bool {
-        self.seen.try_lock().is_ok_and(|s| s.is_some_and(|before| only_the_look(before, self.wanted()))) && self.own_model_played()
+        let hers = self.record.load(Relaxed) as u64;
+        let player = local_player();
+        let on_hers = !self.body_theirs() && hers != 0 && player != 0 && mem::u64(player as usize + 0x20) == Some(hers);
+        self.seen.try_lock().is_ok_and(|s| {
+            s.is_some_and(|before| {
+                let now = self.wanted();
+                (only_the_look(before, now) && self.own_model_played()) || (on_hers && before != now)
+            })
+        })
     }
 
     /// Acts on a change of the character, of the look, or of the mod on/off.
@@ -1228,8 +1240,24 @@ impl Lead {
         if !self.known() || own == 0 {
             return;
         }
+        self.merge_current.store(0, Relaxed);
         ask_files(self.number.load(Relaxed) as u32, own);
-        self.dress_player(own, "their own default look");
+        if !look_loaded(own) || !self.dress_player(own, "their own default look") {
+            self.wait_dress(own);
+        }
+    }
+
+    /// Holds `look` until its files are in, then dresses the player in `menu`.
+    fn wait_dress(&self, mut look: usize) {
+        if look == self.look.load(Relaxed) {
+            let own: &'static mut Sixteen = Box::leak(Box::new(Sixteen([0; 16])));
+            mem::bytes(look, &mut own.0[..12]);
+            look = own.0.as_mut_ptr() as usize;
+        }
+        hold_look(self.index, look);
+        if let Ok(mut show) = SHOW[self.index].lock() {
+            *show = Some((look, std::time::Instant::now()));
+        }
     }
 
     /// Has the game load the look's files for the lead's model if this session has not yet.
@@ -2415,6 +2443,9 @@ impl Lead {
     fn menu(&self) {
         let Ok(mut show) = SHOW[self.index].lock() else { return };
         let worn = || {
+            if !self.wearing() {
+                return self.own_look.load(Relaxed);
+            }
             let now = self.merge_current.load(Relaxed);
             if now != 0 && !self.merge_stale.load(Relaxed) { now } else { self.look.load(Relaxed) }
         };
@@ -2440,8 +2471,12 @@ impl Lead {
         }
         *show = None;
         // Another outfit since: that one stays.
-        if mem::u64(look) == mem::u64(worn()) && self.wearing() {
-            self.dress_her(look, "the clothes she wears, asked for again in the menu");
+        if mem::u64(look) == mem::u64(worn()) {
+            if self.wearing() {
+                self.dress_her(look, "the clothes she wears, asked for again in the menu");
+            } else {
+                self.dress_player(look, "their own default look (its files loaded by now)");
+            }
             let_go(self.index, look, false);
         }
     }

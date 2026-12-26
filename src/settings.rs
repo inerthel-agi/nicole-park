@@ -600,26 +600,49 @@ fn look_after(now: usize, n: usize, by: isize) -> usize {
     (now.min(n - 1) as isize + by).rem_euclid(n as isize) as usize
 }
 
-/// The setting of a switch on the mod's page, and its name in the file.
-fn setting(which: Switch) -> (&'static AtomicBool, &'static str) {
+/// The boolean setting of a switch on the mod's page, and its name in the file.
+fn setting(which: Switch) -> Option<(&'static AtomicBool, &'static str)> {
     match which {
-        Switch::Names => (&NAMES, "names"),
-        Switch::MapLetter => (&MAP_LETTER, "map_letter"),
-        Switch::AnimOwn => (&ANIM_OWN, "anim_own"),
-        Switch::Fitness => (&FITNESS, "fitness"),
+        Switch::Nicole => None,
+        Switch::Names => Some((&NAMES, "names")),
+        Switch::MapLetter => Some((&MAP_LETTER, "map_letter")),
+        Switch::AnimOwn => Some((&ANIM_OWN, "anim_own")),
+        Switch::Fitness => Some((&FITNESS, "fitness")),
     }
 }
 
 /// How the page is to show a switch (`page::Page::step`).
 pub fn is_on(which: Switch) -> bool {
-    setting(which).0.load(Relaxed)
+    match which {
+        Switch::Nicole => !restore() && wanted(0).key != 0,
+        other => setting(other).is_some_and(|(s, _)| s.load(Relaxed)),
+    }
 }
 
 /// 1.3.5: a switch turned on the page in VISE's menu: from the next frame, and kept in the file.
 /// Also while the mod is off: it is only a setting.
 fn turn(which: Switch, on: bool) {
-    let (setting, what) = setting(which);
-    change(what, if on { "ON" } else { "OFF" }, || setting.store(on, Relaxed));
+    if which == Switch::Nicole {
+        let to = if on { NICOLE_AT } else { 0 };
+        let who = roster(0)[to].id;
+        change("lucia", who, || {
+            WANTED[0].store(to, Relaxed);
+            if !body_theirs(0) {
+                CHARACTER[0].store(to, Relaxed);
+                if on {
+                    SWAPPED[0].store(true, Relaxed);
+                    RESTORE.store(false, Relaxed);
+                }
+            } else if on && restore() {
+                CHARACTER[0].store(0, Relaxed);
+                RESTORE.store(false, Relaxed);
+            }
+        });
+        return;
+    }
+    if let Some((setting, what)) = setting(which) {
+        change(what, if on { "ON" } else { "OFF" }, || setting.store(on, Relaxed));
+    }
 }
 
 /// A setting changed in VISE's menu: from the next frame, and kept in the file.

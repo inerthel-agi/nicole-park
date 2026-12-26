@@ -34,6 +34,7 @@ pub enum Press {
 /// The settings that have a switch on the page. The last two are only there while Lucia is Mandy.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Switch {
+    Nicole,
     Names,
     MapLetter,
     Fitness,
@@ -50,9 +51,14 @@ struct Row {
 const ID: &CStr = c"nicole_park";
 const TITLE: &CStr = c"Nicole Park";
 const ABOUT: &CStr = c"Give Nicole her own look back, and choose what shows as hers.";
-const COUNT: usize = 8;
+const COUNT: usize = 9;
 /// The page, from top to bottom. vise-menu cuts a label at 80 characters and the text about it at 240.
 static ROWS: [Row; COUNT] = [
+    Row {
+        label: c"Play as Nicole",
+        about: c"On: Nicole takes Lucia's place (lucia = nicole). Off: revert to Lucia (lucia = lucia). Instant in-game with lucia_body = own; at the next load with lucia_body = theirs.",
+        press: Press::Turn(Switch::Nicole, false),
+    },
     Row {
         label: c"Next Outfit",
         about: c"The next of Nicole's own outfits: she has 15, and after the last comes the first. It is kept in the settings (lucia_look). Seen while lucia_clothes is off in the settings: when it is on she wears Lucia's clothes.",
@@ -308,21 +314,40 @@ mod tests {
             page.fill(&menu, false, names_only);
             assert_eq!(
                 shown(),
-                [row("Next Outfit", None), row("Previous Outfit", None), row("Reset Hair", None), row("Reset Outfit", None), row("Swap Names", Some(true)), row("Nicole's Letter on the Map", Some(false))]
+                [
+                    row("Play as Nicole", Some(false)),
+                    row("Next Outfit", None),
+                    row("Previous Outfit", None),
+                    row("Reset Hair", None),
+                    row("Reset Outfit", None),
+                    row("Swap Names", Some(true)),
+                    row("Nicole's Letter on the Map", Some(false)),
+                ]
             );
         }
 
         GIVEN.lock().unwrap().iter().for_each(|g| (g.press)());
         // A press waits: the switches are left as the menu has them, and follow the settings after it.
         page.fill(&menu, false, |_| true);
-        assert_eq!(shown()[5].1, Some(false));
-        assert_eq!(take(), [Press::Look(1), Press::Look(-1), Press::ResetHair, Press::ResetOutfit, Press::Turn(Switch::Names, false), Press::Turn(Switch::MapLetter, true)]);
+        assert_eq!(shown()[6].1, Some(false));
+        assert_eq!(
+            take(),
+            [
+                Press::Turn(Switch::Nicole, true),
+                Press::Look(1),
+                Press::Look(-1),
+                Press::ResetHair,
+                Press::ResetOutfit,
+                Press::Turn(Switch::Names, false),
+                Press::Turn(Switch::MapLetter, true),
+            ]
+        );
         assert!(take().is_empty());
         page.fill(&menu, false, |_| true);
-        assert_eq!(shown()[5].1, Some(true));
+        assert_eq!(shown()[6].1, Some(true));
 
         page.fill(&menu, true, |_| true);
-        assert_eq!(shown()[6..], [row("Training Shows", Some(true)), row("Own Animations", Some(true))]);
+        assert_eq!(shown()[7..], [row("Training Shows", Some(true)), row("Own Animations", Some(true))]);
     }
 
     /// The real vise-menu takes the page, and so does the copy of it that "Reload plugins" would make:
@@ -335,7 +360,7 @@ mod tests {
             // SAFETY: a plugin the caller asked for.
             unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryW(wide.as_ptr()) as usize }
         };
-        let all = |page: &Page| page.rows[..6].iter().all(|h| *h != 0) && page.rows[6..] == [0, 0];
+        let all = |page: &Page| page.rows[..7].iter().all(|h| *h != 0) && page.rows[7..] == [0, 0];
         let mut page = Page::default();
         page.step(false, |_| true);
         assert!(page.module == 0 && page.menu.is_none());
