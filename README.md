@@ -41,6 +41,7 @@ VISE's menu (F4 or Insert, Extensions & Custom Menus) has the page Nicole Park:
 
 | Item | Effect |
 |---|---|
+| Play as Nicole | The setting `lucia` (`nicole` or `lucia`). Switches live when `lucia_body` is `own`, or at the next load when `lucia_body` is `theirs`. |
 | Next Outfit, Previous Outfit | Another of Nicole's 15 own outfits, kept as `lucia_look`. Seen while `lucia_clothes` or `wardrobe` is `off`. |
 | Reset Hair | Nicole's own hair, brows and make-up again. |
 | Reset Outfit | Nicole's own outfit again. |

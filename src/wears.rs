@@ -260,6 +260,9 @@ const RESET_MOST: usize = 64;
 /// The 12 bytes of the last outfit of the game's own asked for Lucia (not a copy of her, not a look
 /// of ours). Cleared when a session starts: the game gives its ids to other looks later.
 static LAST_ASKED: Mutex<Option<[u8; 12]>> = Mutex::new(None);
+/// The 12 bytes of the last clean outfit Lucia wore as herself this session, so reverting from
+/// Nicole live keeps her outfit instead of falling back to her default look.
+static LUCIA_OUTFIT: Mutex<Option<[u8; 12]>> = Mutex::new(None);
 
 fn with_reset<T>(f: impl FnOnce(&mut Reset) -> T) -> T {
     f(&mut RESET.lock().unwrap_or_else(|e| e.into_inner()))
@@ -430,6 +433,26 @@ fn keep_asked(appearance: u64) {
     if appearance >= 0x1_0000 && mem::bytes(appearance as usize, &mut b) {
         if let Ok(mut last) = LAST_ASKED.lock() {
             *last = Some(b);
+        }
+    }
+}
+
+/// Remembers a clean composed outfit Lucia actually wore as herself this session.
+fn note_lucia_outfit(appearance: u64) {
+    if appearance < 0x1_0000 || with_reset(|r| r.shown) {
+        return;
+    }
+    if mem::u8(appearance as usize + 8).is_none_or(|k| k & 0xf != 3) {
+        return;
+    }
+    let Some(pieces) = look_pieces(appearance) else { return };
+    if !lucias_body(&pieces) || partners_person(&pieces) {
+        return;
+    }
+    let mut b = [0u8; 12];
+    if mem::bytes(appearance as usize, &mut b) {
+        if let Ok(mut saved) = LUCIA_OUTFIT.lock() {
+            *saved = Some(b);
         }
     }
 }
@@ -1234,17 +1257,56 @@ impl Lead {
         }
     }
 
-    /// The lead as the game has them again, at once: dressed in their own default look.
+    /// The lead as the game has them again, at once: dressed in their own last outfit if known,
+    /// else their own default look.
     fn take_off(&self) {
         let own = self.own_look.load(Relaxed);
         if !self.known() || own == 0 {
             return;
         }
         self.merge_current.store(0, Relaxed);
+        if let Ok(mut redo) = self.merge_redo.lock() {
+            *redo = None;
+        }
         ask_files(self.number.load(Relaxed) as u32, own);
+        if let Some((saved, what)) = self.lucia_outfit_back(own) {
+            if look_loaded(saved) && self.dress_player(saved, what) {
+                return;
+            }
+            self.merge_current.store(saved, Relaxed);
+            self.wait_dress(saved);
+            return;
+        }
         if !look_loaded(own) || !self.dress_player(own, "their own default look") {
             self.wait_dress(own);
         }
+    }
+
+    /// Lucia's own last outfit to put back on when reverting live: first the last clean outfit she
+    /// wore as herself, else `LAST_ASKED` (rebuilt on her own body if it held the other character's).
+    fn lucia_outfit_back(&self, own: usize) -> Option<(usize, &'static str)> {
+        if self.index != 0 {
+            return None;
+        }
+        if let Some(b) = LUCIA_OUTFIT.lock().ok().and_then(|s| *s) {
+            let mut buf = Sixteen([0; 16]);
+            buf.0[..12].copy_from_slice(&b);
+            if look_pieces(buf.0.as_ptr() as u64).is_some_and(|p| lucias_body(&p) && !partners_person(&p)) {
+                let kept: &'static mut Sixteen = Box::leak(Box::new(buf));
+                return Some((kept.0.as_ptr() as usize, "her own outfit"));
+            }
+        }
+        let b = LAST_ASKED.lock().ok().and_then(|a| *a)?;
+        let mut buf = Sixteen([0; 16]);
+        buf.0[..12].copy_from_slice(&b);
+        let asked_at = buf.0.as_ptr() as u64;
+        let pieces = look_pieces(asked_at)?;
+        if lucias_body(&pieces) && !partners_person(&pieces) {
+            let kept: &'static mut Sixteen = Box::leak(Box::new(buf));
+            return Some((kept.0.as_ptr() as usize, "her own outfit"));
+        }
+        let rebuilt = self.own_body_again(asked_at, &pieces, own as u64)? as usize;
+        Some((rebuilt, "her clothes on her own body"))
     }
 
     /// Holds `look` until its files are in, then dresses the player in `menu`.
@@ -2444,7 +2506,8 @@ impl Lead {
         let Ok(mut show) = SHOW[self.index].lock() else { return };
         let worn = || {
             if !self.wearing() {
-                return self.own_look.load(Relaxed);
+                let cur = self.merge_current.load(Relaxed);
+                return if cur != 0 { cur } else { self.own_look.load(Relaxed) };
             }
             let now = self.merge_current.load(Relaxed);
             if now != 0 && !self.merge_stale.load(Relaxed) { now } else { self.look.load(Relaxed) }
@@ -2475,7 +2538,8 @@ impl Lead {
             if self.wearing() {
                 self.dress_her(look, "the clothes she wears, asked for again in the menu");
             } else {
-                self.dress_player(look, "their own default look (its files loaded by now)");
+                let what = if look == self.own_look.load(Relaxed) { "their own default look (its files loaded by now)" } else { "her own outfit (its files loaded by now)" };
+                self.dress_player(look, what);
             }
             let_go(self.index, look, false);
         }
@@ -3614,6 +3678,9 @@ unsafe extern "C" fn outfit_entered(regs: *mut Regs) {
     match lead.worn(regs.rdx) {
         // 1.3.5: the mod off, her clothes on her own body.
         Some(look) if !wearing && lead.is_way_back(look as usize) => {
+            if lead.index == 0 && !copy && !IN_TICK.load(Relaxed) {
+                note_lucia_outfit(look);
+            }
             // Only her default look's files are asked for by its number: asked for a look made here, the
             // game never ended loading.
             lead.files_this_session(lead.own_look.load(Relaxed) as u64);
@@ -3663,6 +3730,9 @@ unsafe extern "C" fn outfit_entered(regs: *mut Regs) {
         None if wearing => wears_said(lead, "dressed in a look left as it is", regs.rdx, regs.rcx, regs.ret),
         // An outfit of hers that is whole: the one before is not put on over it.
         None => {
+            if lead.index == 0 && !copy && !IN_TICK.load(Relaxed) {
+                note_lucia_outfit(regs.rdx);
+            }
             let composed = mem::u8(regs.rdx as usize + 8).is_some_and(|k| k & 0xf == 3);
             if composed && !copy && (regs.rcx == local_player() || regs.rcx == lead.merge_ped.load(Relaxed)) && !IN_TICK.load(Relaxed) && lead.is_way_back(lead.merge_current.load(Relaxed)) && !lead.still_waits(regs.rdx) {
                 lead.way_back_over();
@@ -3901,6 +3971,9 @@ unsafe extern "C" fn build_entered(regs: *mut Regs) {
     lead.merge_hold.store(current == 0 || !wearing, Relaxed);
     let worn = lead.worn(regs.rdx);
     lead.merge_hold.store(false, Relaxed);
+    if !wearing && lead.index == 0 && !IN_TICK.load(Relaxed) {
+        note_lucia_outfit(worn.unwrap_or(regs.rdx));
+    }
     if let Some(look) = worn {
         lead.files_this_session(look);
         wears_said(lead, if wearing { "built in the other look" } else { "built in their own default look" }, regs.rdx, 0, regs.ret);
@@ -3995,6 +4068,9 @@ unsafe extern "C" fn create_entered(_regs: *mut Regs) {
     }
     if let Ok(mut last) = LAST_ASKED.lock() {
         *last = None;
+    }
+    if let Ok(mut saved) = LUCIA_OUTFIT.lock() {
+        *saved = None;
     }
     with_reset(|r| r.here = None);
     if let Ok(mut last) = SHOWN_LAST.lock() {

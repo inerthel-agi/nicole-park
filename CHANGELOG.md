@@ -1,5 +1,15 @@
 # Changelog
 
+## Nicole Park 1.5.1 (2026-12-26)
+
+### Added
+
+- `Play as Nicole` toggle in VISE's menu (`lucia = nicole` / `lucia = lucia`). Applies live in-game when `lucia_body = own`, or at the next save load when `lucia_body = theirs`.
+
+### Fixed
+
+- Reverting live from Nicole to Lucia restores Lucia's last worn outfit instead of her default look.
+
 ## Nicole Park 1.5.0 (2026-12-25)
 
 ### Changed
